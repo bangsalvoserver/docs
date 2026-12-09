@@ -208,7 +208,7 @@ What this example teaches:
 - **`queue_request<request_duel>(...)`** queues the request in the `game_table`'s `request_queue` — from that point on, the engine blocks every other action until this request is resolved (`pop_request()`), exactly as described in §3.3 of the server architecture document.
 - The **mixed interfaces** (`request_auto_resolvable`, `interface_picking`, `respondable_with_bang`, `interface_escapable`) are mixins that add reusable behavior: "auto-resolve after a timeout," "allow choosing a card from the hand," "allow responding by playing a Bang!," "allow discarding to escape" (for variants that permit it). They compose these capabilities instead of duplicating them per card.
 - `on_prompt` (separate from `on_play`) supplies human-facing warnings or confirmations before the effect is executed.
-- `evaluate` supplies bot preferences (cases 11-12).
+- `evaluate` supplies bot preferences (Cases 10-11).
 
 This is the right pattern whenever a card introduces **a new "mini-turn"** of interaction (duels, multiple choices, chained requests) instead of a single, immediate effect.
 
@@ -296,7 +296,7 @@ distinct_suits: reservedDispatch({
     appendCardTarget: (table, selector, { cards, max_cards }, effect, card) => ({ cards: cards.concat(card), max_cards }),
     isValidCardTarget: (table, selector, target, effect, card) =>
         target.cards.every(c => c.cardData.sign.suit !== card.cardData.sign.suit)
-        && isValidCardTarget(table, selector, target, effect, card),
+        && checkCardTarget(table, selector, effect, card),
     isSelectionConfirmable: ({ cards }, effect) => effect.confirmable && cards.length !== 0,
     isSelectionFinished: ({ cards, max_cards }, effect) => cards.length === max_cards,
     confirmSelection: ({ cards }) => ({ cards, max_cards: cards.length }),
@@ -310,7 +310,7 @@ distinct_suits: reservedDispatch({
     generateTarget: ({ cards }) => mapIds(cards),
 }),
 ```
-Every line here is copied straight from the real `max_cards` dispatch except `isValidCardTarget`, which adds the same-suit rejection and then falls through to the ordinary shared `isValidCardTarget` helper (the one `max_cards` itself uses directly, unwrapped) for the ordinary filter check — the exact same "call through after adding one constraint" shape as the C++ side's `MAYBE_RETURN(targeting_max_cards::get_error(...))`.
+Every line here is copied straight from the real `max_cards` dispatch except `isValidCardTarget`, which adds the same-suit rejection and then falls through to the ordinary shared `checkCardTarget` helper (the one `max_cards` itself calls, which also rejects already-selected cards and applies the player and card filters) for the ordinary filter check — the exact same "call through after adding one constraint" shape as the C++ side's `MAYBE_RETURN(targeting_max_cards::get_error(...))`.
 
 3. **Any new string identifier** — our server-side `get_error` returns `"ERROR_DUPLICATE_SUITS"`; it needs a matching entry in `Locale/<every language>/GameStrings.tsx`, or it'll render as a raw, untranslated key if a player ever actually triggers it (see the full new-card checklist, §7).
 
@@ -363,24 +363,27 @@ void equip_slab_the_killer::on_enable(card_ptr target_card, player_ptr target) c
 }
 ```
 
-**Aim** — a one-shot offensive card played by the attacker (`effects/valleyofshadows/aim.cpp`):
+**Double Barrel** — a one-shot offensive card played by the attacker (`effects/armedanddangerous/doublebarrel.cpp`):
 ```cpp
-void effect_aim::on_play(card_ptr origin_card, player_ptr origin) const {
-    origin->m_game->add_listener<event_type::apply_bang_modifier>(origin_card,
-        [=](player_ptr p, shared_request_bang req) {
-            if (p == origin) {
-                ++req->bang_damage;                    // origin's next Bang! deals +1 damage
-                origin->m_game->remove_listeners(origin_card); // ...but only once
+void effect_doublebarrel::on_play(card_ptr origin_card, player_ptr origin) const {
+    event_card_key key{origin_card, 1};
+    origin->m_game->add_listener<event_type::apply_bang_modifier>(key, [=](player_ptr p, shared_request_bang req) {
+        if (p == origin) {
+            if (get_modified_sign(req->origin_card).is_diamonds()) {
+                req->unavoidable = true;           // origin's next diamond Bang! can't be Missed!
             }
-        });
+            origin->m_game->remove_listeners(key); // ...but only once
+        }
+    });
 }
 ```
+(*Aim*, the other classic Bang! booster, doesn't this way: being a modifier card, it adds `contexts::increase_bang_damage` through `add_context` and `effect_bangcard::on_play` reads it back — the `effect_context` pattern of Case 13.)
 
-Neither file references the other, and neither lives in the same expansion (Slab the Killer is a base character; Aim is from *Valley of Shadows*). Both check the same thing — "am I the one currently playing this Bang!" (`target == origin` in one, `p == origin` in the other). Yet if a player *who is Slab the Killer* plays *Aim* and then plays a *Bang!*, the single `request_bang` object created for that Bang! ends up with `bang_strength == 2` **and** `bang_damage == 2` — both modifications apply automatically, because both listeners independently reacted to the same `apply_bang_modifier` event, each recognizing the same player as the one currently attacking. This is what "stacking" means in practice: the combined behavior is an emergent sum of every listener currently registered, not something either card has to anticipate. (The same event is reused by several other cards across expansions — `sniper.cpp`, `bigfifty.cpp`, `buntlinespecial.cpp`, `doublebarrel.cpp`, `colorado_bill.cpp` — all of them independently adjusting `bang_strength`/`bang_damage` the same way.)
+Neither file references the other, and neither lives in the same expansion (Slab the Killer is a base character; Double Barrel is from *Armed & Dangerous*). Both check the same thing — "am I the one currently playing this Bang!" (`target == origin` in one, `p == origin` in the other). Yet if a player *who is Slab the Killer* plays *Double Barrel* and then plays a diamond *Bang!*, the single `request_bang` object created for that Bang! ends up with `bang_strength == 2` **and** `unavoidable == true` — both modifications apply automatically, because both listeners independently reacted to the same `apply_bang_modifier` event, each recognizing the same player as the one currently attacking. This is what "stacking" means in practice: the combined behavior is an emergent sum of every listener currently registered, not something either card has to anticipate. (The same event is reused by several other cards across expansions — `bigfifty.cpp`, `buntlinespecial.cpp`, `thunderer.cpp`, `colorado_bill.cpp` — all of them independently adjusting the same `request_bang` the same way. Not every Bang!-like card goes through the event: *Sniper* just sets `bang_strength = 2` directly on the request it creates.)
 
 **The general recipe**, for any effect you want a new card to plug into:
 1. Check whether the effect you want to interact with already fires a "modifier event" between constructing its request and queuing it (search the effect's header for an `event_type::apply_*_modifier`-style struct — `bang.h`, for instance, also documents `check_bang_target` for veto-style checks, and `on_missed` for reacting *after* a Bang! gets cancelled).
-2. If it does, just `add_listener<that_event>(...)` in your new card's `on_enable` (permanent equip/character ability) or `on_play` (one-shot card, removing the listener immediately after use, as *Aim* does).
+2. If it does, just `add_listener<that_event>(...)` in your new card's `on_enable` (permanent equip/character ability) or `on_play` (one-shot card, removing the listener immediately after use, as *Double Barrel* does).
 3. If the effect you want to extend doesn't expose such a hook yet, and you're not just adding an expansion card but changing a base mechanic, you'd need to add the event to the base effect yourself (see Case 12 for exactly what that involves) — but this is uncommon, since the built-in effects that are meant to be extensible (`Bang!`, `Duel`, damage, draw checks...) already expose one.
 4. Nothing here needs a frontend change: the client never sees `bang_strength`/`bang_damage` directly — it only reacts to the resulting `game_update`s (damage dealt, a `request_status` asking for a Missed!, etc.), so stacking is entirely a backend-side concern.
 
@@ -474,16 +477,17 @@ For each playable card, the bot generates a target combination and scores it (su
 
 ```yaml
 # src/config/bot_info.yml
-settings:
-  rules:
-    - condition: in_play
-      rules:
-        - tag_value(tag_type::strong)          # anything tagged "strong"
-        - equip                                # then: any equip card
-        - player_cards                         # then: character, table, or hand cards
-        - tag_value_not(tag_type::pass_turn)   # then: anything that isn't just "pass"
+bots:
+  settings:
+    rules:
+      - condition: in_play
+        rules:
+          - tag_value(tag_type::strong)          # anything tagged "strong"
+          - equip                                # then: any equip card
+          - player_cards                         # then: character, table, or hand cards
+          - tag_value_not(tag_type::pass_turn)   # then: anything that isn't just "pass"
 ```
-`settings.rules` is an ordered list of conditional groups. Each group's `condition` examines the current player state, and its ordered `rules` list contains card predicates. The bot uses only the first group whose condition matches. The index of the first matching predicate is the action's priority; an action matching none of that group's rules comes after all listed priorities. If no group matches, the default priority is 0. Built-in conditions are `drawing_or_dismissable`, `response`, `sheriff_first_turn`, and `in_play`; `DEFINE_BOT_CONDITION` in `game/bot_rules.h` registers additional conditions. Built-in predicates are `player_cards`, `equip`, `tag_value`, `tag_value_not`, and `do_something`. `player_cards` matches cards from a player's character, table, or hand. `tag_value(tag)` matches a present tag, while `tag_value(tag, value)` matches that exact value; `tag_value_not` matches an absent tag or a value different from the supplied one. `do_something` matches any actual play, but not the null pass action. The YAML is compiled by `config/parse_bots.py` into `bot_info`, then consulted for each bot decision.
+`bots.settings.rules` is an ordered list of conditional groups. Each group's `condition` examines the current player state, and its ordered `rules` list contains card predicates. The bot uses only the first group whose condition matches. The index of the first matching predicate is the action's priority; an action matching none of that group's rules comes after all listed priorities. If no group matches, the default priority is 0. Built-in conditions are `drawing_or_dismissable`, `response`, `sheriff_first_turn`, and `in_play`; `DEFINE_BOT_CONDITION` in `game/bot_rules.h` registers additional conditions. Built-in predicates are `player_cards`, `equip`, `tag_value`, `tag_value_not`, and `do_something`. `player_cards` matches cards from a player's character, table, or hand. `tag_value(tag)` matches a present tag, while `tag_value(tag, value)` matches that exact value; `tag_value_not` matches an absent tag or a value different from the supplied one. `do_something` matches any actual play, but not the null pass action. The YAML is compiled by `config/parse_bots.py` into `bot_info`, then consulted for each bot decision.
 
 So for a typical new card, "driving" bot behavior means picking the right tag, not touching this list at all. If your new card is a big, important one-shot play — say a brown card, **Last Stand**, that should be prioritized the way other high-impact plays are — just tag it the same way they are:
 ```yaml
@@ -575,7 +579,7 @@ concept event = requires (const T &value) { reflect::to<std::tuple>(value); };
 ```
 `reflect::to<std::tuple>` (the vendored compile-time reflection library under `external/reflect`) is what makes this work: it turns any aggregate into a `std::tuple` of its fields, in declaration order, at compile time — no boilerplate, no name string, nothing to look up at runtime. `call_event`/`add_listener` are then just ordinary function templates parameterized on your struct's C++ type directly (`typeid(T)` is used as the internal key), not on a YAML-facing name — so there's no equivalent of `GET_EFFECT`/`TARGET_TYPE` to write.
 
-Say you're adding a new mechanic — a brown card, **Buckshot**: "target discards a card at random from their hand (not damage)." You'd like other future cards to be able to increase how many cards it makes them discard, the same way *Aim*/*Slab the Killer* stack on `apply_bang_modifier`. Since this isn't a Bang!, there's no existing hook for it — you declare one, right alongside the effect that owns it:
+Say you're adding a new mechanic — a brown card, **Buckshot**: "target discards a card at random from their hand (not damage)." You'd like other future cards to be able to increase how many cards it makes them discard, the same way *Double Barrel*/*Slab the Killer* stack on `apply_bang_modifier`. Since this isn't a Bang!, there's no existing hook for it — you declare one, right alongside the effect that owns it:
 ```cpp
 // effects/base/buckshot.h
 #ifndef __BASE_BUCKSHOT_H__
@@ -708,7 +712,7 @@ Your list (YAML definition, effect struct, `.h`/`.cpp` file, `effects.h` + `CMak
 - [ ] `name`, `signs` (or omit for characters/equip-once cards), `image`, `color`, correct deck section (`main_deck`/`character`/`hidden`/etc. — this also decides which "expansion strategy" `parse_bang_cards.py` applies, e.g. one entry per sign vs. a fixed `count`).
 - [ ] `effects`/`responses`/`equip`/`equip_effects` referencing the effect name(s) you'll implement (or reusing existing ones — Cases 1-2).
 - [ ] `modifier`/`modifier_response` if Case 8 applies.
-- [ ] `tags:` — see point 5 below; this is usually the most consequential line in the whole file, not an afterthought.
+- [ ] `tags:` — see point 6 below; this is usually the most consequential line in the whole file, not an afterthought.
 
 **3. Server C++ implementation**
 - [ ] New `.h`/`.cpp` under `effects/<expansion>/` (or `target_types/<expansion>/` for a new target type), with the struct registered via `DEFINE_EFFECT`/`DEFINE_EQUIP`/`DEFINE_MODIFIER`/`DEFINE_TARGETING`/`DEFINE_RULESET` as appropriate.
@@ -725,9 +729,9 @@ If your new effect registers an event listener or queues a request, it's joining
 
 **5. Immunity**
 - [ ] Decide whether your card is meant to respect Bang!-avoidance-style immunity (Jourdonnais and similar) — this isn't automatic just because an effect deals damage or targets a player; it only applies where a card's own logic calls for it.
-- [ ] If your card is meant to be dodgeable the way a Bang! is, add the check explicitly: a hard block via `target->immune_to(origin_card, origin, flags)` (as `request_bang::on_update` does), and/or a softer, prompt-based warning via `prompts::prompt_target_immunity(origin_card, origin, target, flags)` in `on_prompt` for human-facing warnings; bot preferences belong in `evaluate` (Cases 11-12).
+- [ ] If your card is meant to be dodgeable the way a Bang! is, add the check explicitly: a hard block via `target->immune_to(origin_card, origin, flags)` (as `request_bang::on_update` does), and/or a softer, prompt-based warning via `prompts::prompt_target_immunity(origin_card, origin, target, flags)` in `on_prompt` for human-facing warnings; bot preferences belong in `evaluate` (Cases 10-11).
 
-**6. Bot behavior** (Cases 10-12)
+**6. Bot behavior** (Cases 9-11)
 - [ ] Tag it so it lands in the right bot rule tier for the applicable condition group (Case 9) — only add a new `DEFINE_BOT_RULE` if the property genuinely isn't reducible to an existing tag/pocket/equip check.
 - [ ] If a bot should prefer or avoid a legal target or pick, add an `evaluate` or request-specific `evaluate_*` method (Case 10). Do not encode bot preferences as prompts or rule errors.
 - [ ] For a `players`-style multi-target effect, make sure the handler evaluates each affected player and combines their scores consistently (Case 11).

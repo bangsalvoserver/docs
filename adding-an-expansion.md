@@ -127,7 +127,7 @@ enum class pocket_type {
 };
 ```
 
-along with the matching field (`card_list`) in `game_table.h`, plus the management logic (shuffling, initial setup) in the new expansion's `ruleset.cpp`. This is the only part of the guide that is **not isolated within an `effects/<expansion>/` folder**: it touches a file shared by the entire engine, so it must be done carefully (and typically also requires updating the corresponding `PocketType` on the frontend side, see §5).
+along with the matching field (`card_list`) in `game_table.h`, plus the management logic (shuffling, initial setup) in the new expansion's `ruleset.cpp`. This is the only part of the guide that is **not isolated within an `effects/<expansion>/` folder**: it touches a file shared by the entire engine, so it must be done carefully (and typically also requires updating the corresponding `TablePocketType` in `bangweb/src/Scenes/Game/Model/CardEnums.ts` on the frontend side).
 
 **Rule of thumb**: if the new mechanic can be expressed as "a number that goes up/down, associated with cards/players/the table," use tokens (§3.1). A new pile (§3.2) is only needed if cards must physically *sit* in a new, visible, shufflable position.
 
