@@ -476,18 +476,17 @@ A few things worth noticing:
 For each playable card, the bot generates a target combination and scores it (summing the `evaluate` scores of its targets, see Case 11). It chooses an action by **rule priority first**, then by score, then at random. A short, **ordered** list of generic predicates gives each action its priority. Failed attempts can be regenerated with new random targets:
 
 ```yaml
-# src/config/bot_info.yml
-bots:
-  settings:
-    rules:
-      - condition: in_play
-        rules:
-          - tag_value(tag_type::strong)          # anything tagged "strong"
-          - equip                                # then: any equip card
-          - player_cards                         # then: character, table, or hand cards
-          - tag_value_not(tag_type::pass_turn)   # then: anything that isn't just "pass"
+# src/config/bot_settings.yml
+settings:
+  rules:
+    - condition: in_play
+      rules:
+        - tag_value(tag_type::strong)          # anything tagged "strong"
+        - equip                                # then: any equip card
+        - player_cards                         # then: character, table, or hand cards
+        - tag_value_not(tag_type::pass_turn)   # then: anything that isn't just "pass"
 ```
-`bots.settings.rules` is an ordered list of conditional groups. Each group's `condition` examines the current player state, and its ordered `rules` list contains card predicates. The bot uses only the first group whose condition matches. The index of the first matching predicate is the action's priority; an action matching none of that group's rules comes after all listed priorities. If no group matches, the default priority is 0. Built-in conditions are `drawing_or_dismissable`, `response`, `sheriff_first_turn`, and `in_play`; `DEFINE_BOT_CONDITION` in `game/bot_rules.h` registers additional conditions. Built-in predicates are `player_cards`, `equip`, `tag_value`, `tag_value_not`, and `do_something`. `player_cards` matches cards from a player's character, table, or hand. `tag_value(tag)` matches a present tag, while `tag_value(tag, value)` matches that exact value; `tag_value_not` matches an absent tag or a value different from the supplied one. `do_something` matches any actual play, but not the null pass action. The YAML is compiled by `config/parse_bots.py` into `bot_info`, then consulted for each bot decision.
+`settings.rules` is an ordered list of conditional groups. Each group's `condition` examines the current player state, and its ordered `rules` list contains card predicates. The bot uses only the first group whose condition matches. The index of the first matching predicate is the action's priority; an action matching none of that group's rules comes after all listed priorities. If no group matches, the default priority is 0. `bot_settings.yml` also defines `max_retries` and `bypass_retries`, which control how failed candidate plays are regenerated and when negative scores or prompts may be bypassed. Built-in conditions are `drawing_or_dismissable`, `response`, `sheriff_first_turn`, and `in_play`; `DEFINE_BOT_CONDITION` in `game/bot_rules.h` registers additional conditions. Built-in predicates are `player_cards`, `equip`, `tag_value`, `tag_value_not`, and `do_something`. `player_cards` matches cards from a player's character, table, or hand. `tag_value(tag)` matches a present tag, while `tag_value(tag, value)` matches that exact value; `tag_value_not` matches an absent tag or a value different from the supplied one. `do_something` matches any actual play, but not the null pass action. The YAML is compiled by `config/parse_bot_settings.py` into `bot_settings`, which is consulted by the game module for each bot decision. `bot_info.yml` is separate: it supplies lobby-facing bot names and avatar images, not AI policy.
 
 So for a typical new card, "driving" bot behavior means picking the right tag, not touching this list at all. If your new card is a big, important one-shot play — say a brown card, **Last Stand**, that should be prioritized the way other high-impact plays are — just tag it the same way they are:
 ```yaml
@@ -692,7 +691,7 @@ static bool check_distance(const_player_ptr origin, const_player_ptr target, con
 | Requires a target shape not expressible with `player`/`players`/`card`/`cards` | A new `target_type` **+ frontend update** (Case 6) |
 | Changes how *another* card's effect resolves (strength, damage, cancellation...) | Hook the target effect's existing modifier event, e.g. `apply_bang_modifier` (Case 7) |
 | Can't be played on its own — it must be followed immediately by a specific kind of card | A new `modifier_vtable` via `DEFINE_MODIFIER` (Case 8) |
-| Should be prioritized (or deprioritized) by bots relative to other legal plays | The right `tags:` entry, matched against `config/bot_info.yml`'s existing rules (Case 9) |
+| Should be prioritized (or deprioritized) by bots relative to other legal plays | The right `tags:` entry, matched against `config/bot_settings.yml`'s existing rules (Case 9) |
 | Is legal for anyone, but a bot should prefer or avoid a specific target/decision | An `evaluate` or request-specific `evaluate_*` score (Case 10) |
 | Starts a mechanic other cards should be able to hook into, and no existing event fits | A new plain aggregate struct under `event_type::`, no macro needed (Case 12) |
 | Is a modifier that needs to change how the terminal card it precedes behaves | A new `effect_context` type, read back by whatever shared code needs to respect it (Case 13) |
