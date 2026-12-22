@@ -224,7 +224,7 @@ The client supports **5 languages** (Italian, English, Spanish, Czech, Hungarian
 
 Each language exposes three registries:
 - **`Cards.tsx`** — the localized name + description (JSX, so it can include icons/formatting) for every card, indexed by the same identifier (`name`) used in the server's YAML (e.g. `BANG`, `MISSED`, `CALAMITY_JANET`).
-- **`Labels.ts`** — generic UI strings (buttons, error messages, options), organized by "group" (e.g. `ui.UNKNOWN_CARD`).
+- **`Labels.tsx`** — generic UI strings (buttons, error messages, options), organized by "group" (e.g. `ui.UNKNOWN_CARD`).
 - **`GameStrings.tsx`** — the most delicate part: maps every possible `format` identifier the server can send (e.g. the message "player X played BANG! on player Y") to a function that, given the arguments already resolved into JSX (localized card/player names), produces the final text in the current language. This **completely** decouples the game logic (which on the server only ever produces a string identifier + typed arguments, never free-form text) from linguistic presentation.
 
 The language is chosen, in priority order, from: a build-time environment variable (`VITE_LANGUAGE`, for deployments dedicated to a single language), the `?language=` query string, the user's saved preference, the browser's language (`navigator.languages`), falling back to `en`.

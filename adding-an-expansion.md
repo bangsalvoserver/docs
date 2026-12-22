@@ -259,7 +259,7 @@ If the expansion depended on another one, or was incompatible with it (like `is_
 ```
 
 **In each folder under `bangweb/src/Locale/<Language>/`** (Italian, English, Spanish, Czech, Hungarian):
-- `Labels.ts`, `ExpansionType` group: add `dustdevil: "Dust Devil"` (or a translation).
+- `Labels.tsx`, `ExpansionType` group: add `dustdevil: "Dust Devil"` (or a translation).
 - `Cards.tsx`: add the entry for `DUSTDEVIL_GUST` with localized name and description.
 - `GameStrings.tsx`: if the ruleset generates a new `format_str` (here `LOG_DUSTDEVIL_BONUS_DRAW`), add the corresponding entry describing how to render it in JSX.
 
@@ -280,7 +280,7 @@ If the expansion depended on another one, or was incompatible with it (like `is_
 | New persistent pile (heavyweight) | `pocket_type` + a field in `game_table.h` | Only if cards must physically occupy a new game area |
 | Wire the folder into the build | `effects/CMakeLists.txt` (+ `add_subdirectory`), `effects/effects.h` (+ `#include`), and the same for `target_types/` if needed | **Yes, always**, if new `.cpp` files are added |
 | Make the expansion selectable | `bangweb/.../CardEnums.ts` (`ExpansionType`), `GameOptionsEditor.tsx` (`<ExpansionCheckbox>`) | **Yes, always** |
-| Translate the expansion name | `Locale/<every language>/Labels.ts`, `ExpansionType` group | **Yes, always**, for every supported language |
+| Translate the expansion name | `Locale/<every language>/Labels.tsx`, `ExpansionType` group | **Yes, always**, for every supported language |
 | Translate the new cards | `Locale/<every language>/Cards.tsx` | Yes, for every new card |
 | Translate new log/prompt messages | `Locale/<every language>/GameStrings.tsx` | Only if the ruleset/cards generate new `format_str`s |
 | Graphic/audio assets | `bangweb/public/cards/`, `public/sounds/`, an optional `sounds:` section in the YAML | If the card has a dedicated illustration or sound |
